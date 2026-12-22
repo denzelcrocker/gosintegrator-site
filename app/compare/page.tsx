@@ -9,7 +9,9 @@ export default function Compare() {
   const {
     products: compare,
     loading,
+    unavailable,
     error,
+    retry,
   } = useCurrentProducts(savedCompare);
   const names = [
     ...new Set(compare.flatMap((p) => p.specifications.map((s) => s.name))),
@@ -25,7 +27,16 @@ export default function Compare() {
       <p className="page-intro">До четырёх товаров в одном сравнении.</p>
       {error && (
         <p className="error" role="alert">
-          {error}
+          {error}{" "}
+          <button className="text-link" onClick={retry}>Повторить</button>
+        </p>
+      )}
+      {unavailable.length > 0 && (
+        <p role="status">
+          Недоступных товаров: {unavailable.length}.{" "}
+          <button className="text-link" onClick={() => unavailable.forEach(toggleCompare)}>
+            Убрать недоступные
+          </button>
         </p>
       )}
       {loading ? (

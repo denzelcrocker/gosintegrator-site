@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Minus, Plus, Trash2, CheckCircle2, FileDown } from "lucide-react";
 import { useStore } from "./store-provider";
 import { api, errorMessage } from "@/lib/api";
-import { money, productPrice, type Product } from "@/lib/types";
+import { money, productPrice } from "@/lib/types";
+import { useCurrentProducts } from "@/lib/use-current-products";
 export function Cart() {
   const { cart, setQuantity, clear } = useStore();
   const [error, setError] = useState("");
@@ -15,45 +16,21 @@ export function Cart() {
     hasUnpricedItems: boolean;
   } | null>(null);
   const [requestKey, setRequestKey] = useState("");
-  const [fresh, setFresh] = useState<Record<string, Product>>({});
-  const [refreshError, setRefreshError] = useState("");
-  const ids = cart.map((i) => i.product.id).join(",");
+  const { products, unavailable, loading, error: refreshError, retry } =
+    useCurrentProducts(cart.map((item) => item.product));
+  const fresh = new Map(products.map((p) => [p.id, p]));
+  const ready = cart.length > 0 && products.length === cart.length;
+  const total = cart.reduce(
+    (sum, i) => sum + (fresh.get(i.product.id)?.price ?? 0) * i.quantity,
+    0,
+  );
+  const hasMinimumPrices = products.some((p) => p.useSupplierPrice);
   useEffect(() => {
     setRequestKey(crypto.randomUUID());
   }, []);
-  useEffect(() => {
-    let active = true;
-    if (!ids) return;
-    setRefreshError("");
-    Promise.all(
-      ids.split(",").map((id) => api<Product>(`/catalog/products/${id}`)),
-    )
-      .then((items) => {
-        if (active) setFresh(Object.fromEntries(items.map((p) => [p.id, p])));
-      })
-      .catch(() => {
-        if (active)
-          setRefreshError(
-            "Не удалось обновить все товары. Проверьте каталог перед отправкой.",
-          );
-      });
-    return () => {
-      active = false;
-    };
-  }, [ids]);
-  const total = cart.reduce(
-    (s, i) => s + ((fresh[i.product.id] ?? i.product).price ?? 0) * i.quantity,
-    0,
-  );
-  const unpriced = cart.some(
-    (i) => (fresh[i.product.id] ?? i.product).price === null,
-  );
-  const hasMinimumPrices = cart.some((item) => {
-    const product = fresh[item.product.id] ?? item.product;
-    return product.useSupplierPrice && product.price !== null;
-  });
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!ready || busy) return;
     setError("");
     setBusy(true);
     const form = new FormData(e.currentTarget);
@@ -88,6 +65,7 @@ export function Cart() {
     }
   }
   function exportCsv() {
+    if (!ready) return;
     const quote = (v: string) => '"' + v.replaceAll('"', '""') + '"';
     const rows = [
       [
@@ -97,12 +75,12 @@ export function Cart() {
         "Ориентировочная цена, руб.",
         "Условия цены",
       ],
-      ...cart.map((i) => [
-        i.product.sku,
-        i.product.name,
-        String(i.quantity),
-        String((fresh[i.product.id] ?? i.product).price ?? "По запросу"),
-        (fresh[i.product.id] ?? i.product).useSupplierPrice
+      ...products.map((p, index) => [
+        p.sku,
+        p.name,
+        String(cart[index].quantity),
+        String(p.price),
+        p.useSupplierPrice
           ? "Минимальная цена; стоимость партии зависит от количества"
           : "Цена на момент выгрузки",
       ]),
@@ -180,7 +158,7 @@ export function Cart() {
         <h1 className="page-title">
           Ваша комплектация<span className="title-dot">.</span>
         </h1>
-        <button className="button button-outline" onClick={exportCsv}>
+        <button className="button button-outline" onClick={exportCsv} disabled={!ready}>
           <FileDown size={17} />
           Спецификация CSV
         </button>
@@ -189,12 +167,39 @@ export function Cart() {
         Соберите оборудование и запросите коммерческое предложение для вашей
         организации.
       </p>
-      {refreshError && <p className="error">{refreshError}</p>}
+      {refreshError && (
+        <p className="error" role="alert">
+          {refreshError}{" "}
+          <button className="text-link" onClick={retry}>Повторить</button>
+        </p>
+      )}
+      {unavailable.length > 0 && (
+        <p className="error" role="alert">
+          Удалите недоступные товары, чтобы отправить заявку или скачать спецификацию.
+        </p>
+      )}
       <div className="cart-layout">
         <div>
           <div className="cart-items">
             {cart.map(({ product, quantity }) => {
-              const p = fresh[product.id] ?? product;
+              const p = fresh.get(product.id);
+              if (!p) return (
+                <article className="cart-item" key={product.id}>
+                  <div className="cart-item-info">
+                    <span>{product.sku}</span>
+                    {product.name}
+                    <small>
+                      {loading ? "Проверяем цену и наличие…"
+                        : unavailable.some((item) => item.id === product.id)
+                          ? "Товар недоступен" : "Нет подтверждения цены и наличия"}
+                    </small>
+                  </div>
+                  <button className="icon-button" aria-label={`Удалить ${product.name}`}
+                    onClick={() => setQuantity(product.id, 0)}>
+                    <Trash2 size={17} />
+                  </button>
+                </article>
+              );
               return (
                 <article className="cart-item" key={p.id}>
                   <Link href={`/catalog/${p.slug}`}>
@@ -233,8 +238,8 @@ export function Cart() {
                     </button>
                   </div>
                   <strong>
-                    {p.useSupplierPrice && p.price !== null ? "от " : ""}
-                    {money(p.price === null ? null : p.price * quantity)}
+                    {p.useSupplierPrice ? "от " : ""}
+                    {money(p.price * quantity)}
                   </strong>
                   <button
                     className="icon-button"
@@ -347,17 +352,12 @@ export function Cart() {
             <strong>{cart.reduce((s, i) => s + i.quantity, 0)}</strong>
           </div>
           <div className="summary-total">
-            <span>
-              {unpriced
-                ? "Известная часть стоимости"
-                : "Ориентировочная стоимость"}
-            </span>
+            <span>Ориентировочная стоимость</span>
             <strong>
-              {hasMinimumPrices ? "от " : ""}
-              {money(total)}
+              {ready && hasMinimumPrices ? "от " : ""}
+              {ready ? money(total) : "—"}
             </strong>
           </div>
-          {unpriced && <p>В заявке есть позиции с ценой по запросу.</p>}
           {hasMinimumPrices && (
             <p>
               Для большей партии цена за штуку может измениться. Стоимость по
@@ -368,7 +368,7 @@ export function Cart() {
             className="button"
             type="submit"
             form="quote-form"
-            disabled={busy || !!refreshError}
+            disabled={busy || !ready}
           >
             {busy ? "Сохраняем заявку…" : "Получить предложение"}
           </button>

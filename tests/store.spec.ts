@@ -74,6 +74,34 @@ test("catalog search, filter, comparison and favorites", async ({ page }) => {
     page.getByRole("heading", { name: "Ничего не найдено" }),
   ).toBeVisible();
 });
+test("stale cart entries cannot be quoted or exported", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("ai-cart", JSON.stringify(["available", "removed"].map((id) => ({
+      product: { id, name: id, sku: id, stock: 5, price: 888888 },
+      quantity: 1,
+    }))));
+  });
+  await page.route("**/api/catalog/products/removed", (route) =>
+    route.fulfill({ status: 404, json: {} }),
+  );
+  await page.route("**/api/catalog/products/available", (route) =>
+    route.fulfill({ json: {
+      id: "available", name: "available", slug: "available", sku: "A1",
+      imageUrl: "/images/product-placeholder.svg", price: 125, stock: 2,
+    } }),
+  );
+  await page.goto("/cart");
+  const download = page.getByRole("button", { name: "Спецификация CSV" });
+  const submit = page.getByRole("button", { name: "Получить предложение" });
+  await expect(page.getByText("Товар недоступен", { exact: true })).toBeVisible();
+  await expect(page.locator(".cart-items")).not.toContainText("888");
+  await expect(download).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button", { name: "Удалить removed" }).click();
+  await expect(page.locator(".summary-total")).toContainText("125");
+  await expect(download).toBeEnabled();
+  await expect(submit).toBeEnabled();
+});
 test("quote checkout persists and reaches administration", async ({
   page,
 }, testInfo) => {
@@ -151,6 +179,7 @@ test("administrator creates edits and archives a product", async ({
   await page.getByLabel("Значение 1", { exact: true }).fill("Intel Core i5");
   await page.getByLabel("Значение 2", { exact: true }).fill("16 ГБ");
   await page.getByLabel("Цена, ₽", { exact: true }).fill("50000");
+  await page.getByLabel("Остаток, шт.", { exact: true }).fill("5");
   await page.getByLabel("Показывать в каталоге", { exact: true }).check();
   await page
     .getByRole("button", { name: "Сохранить товар", exact: true })

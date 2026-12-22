@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { Heart, Minus, Plus, ChartNoAxesColumn } from "lucide-react";
-import { type Product, productPrice } from "@/lib/types";
+import { type Product, isAvailable, productPrice } from "@/lib/types";
 import { useStore } from "./store-provider";
 export function ProductCard({ product: p }: { product: Product }) {
   const store = useStore();
   const quantity = store.cart.find((item) => item.product.id === p.id)?.quantity ?? 0;
   const addButton = useRef<HTMLButtonElement>(null);
+  if (!isAvailable(p)) return null;
   return (
     <article className="product-card">
       <div className="product-picture">
@@ -53,11 +54,9 @@ export function ProductCard({ product: p }: { product: Product }) {
         <div className="product-bottom">
           <div className="product-price">
             <small>
-              {p.stock > 0
-                ? p.useSupplierPrice
-                  ? `${p.stock.toLocaleString("ru-RU")} шт. ${p.price !== null ? "по этой цене" : "доступно"}`
-                  : "Доступен для заявки"
-                : "Под заказ"}
+              {p.useSupplierPrice
+                ? `${p.stock.toLocaleString("ru-RU")} шт. по этой цене`
+                : "Доступен для заявки"}
             </small>
             <strong>{productPrice(p)}</strong>
           </div>

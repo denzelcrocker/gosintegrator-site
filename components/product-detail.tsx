@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Plus, Heart, ChartNoAxesColumn, Check, FileText } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
-import { type Product, money, categoryNames } from "@/lib/types";
+import { type Product, isAvailable, money, categoryNames } from "@/lib/types";
 import { useStore } from "./store-provider";
 export function ProductDetail({ slug }: { slug: string }) {
   const [p, setProduct] = useState<Product | null>(null);
@@ -22,12 +22,12 @@ export function ProductDetail({ slug }: { slug: string }) {
       });
     return () => controller.abort();
   }, [slug]);
-  if (error)
+  if (error || (p && !isAvailable(p)))
     return (
       <div className="page-container">
         <div className="empty">
           <h1>Товар недоступен</h1>
-          <p>{error}</p>
+          <p>{error || "Сейчас нет предложений с ценой и положительным остатком."}</p>
           <Link href="/catalog" className="button">
             Вернуться в каталог
           </Link>
@@ -81,14 +81,15 @@ export function ProductDetail({ slug }: { slug: string }) {
             ))}
           </div>
           <div className="detail-price">
-            {p.useSupplierPrice && p.price !== null && (
+            {p.useSupplierPrice && (
               <span className="supplier-price-caption">Минимальная цена</span>
             )}
             <strong>{money(p.price)}</strong>
             <span>
-              {p.stock > 0
-                ? `${p.stock.toLocaleString("ru-RU")} шт.${p.useSupplierPrice && p.price !== null ? " по этой цене" : p.isDemo ? " в демонстрационном каталоге" : " в наличии"}`
-                : "Конфигурация под заказ"}
+              {p.stock.toLocaleString("ru-RU")} шт.
+              {p.useSupplierPrice
+                ? " по этой цене"
+                : p.isDemo ? " в демонстрационном каталоге" : " в наличии"}
             </span>
             {p.useSupplierPrice && p.availabilityCheckedAt && (
               <span>
@@ -126,7 +127,6 @@ export function ProductDetail({ slug }: { slug: string }) {
           </div>
           <p className="detail-disclaimer">
             {p.useSupplierPrice &&
-              p.price !== null &&
               "Для большей партии цена за штуку может измениться. "}
             Итоговая стоимость и сроки поставки фиксируются в коммерческом
             предложении.

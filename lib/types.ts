@@ -34,6 +34,9 @@ export interface Product {
   supplierOffersCount?: number;
   availabilityCheckedAt?: string | null;
 }
+export function isAvailable(product: Product): product is Product & { price: number } {
+  return product.price !== null && product.price > 0 && product.stock > 0;
+}
 export interface SupplierOffer {
   supplierCode: string;
   externalId: string;

@@ -1,66 +1,66 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "./api";
-import type { Product } from "./types";
+import { api, ApiError } from "./api";
+import { isAvailable, type Product } from "./types";
 
 export function useCurrentProducts(saved: Product[]) {
   const ids = saved.map((product) => product.id).join(",");
-  const [current, setCurrent] = useState<Record<string, Product>>({});
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{
+    ids: string;
+    current: Map<string, Product & { price: number }>;
+    unavailable: Set<string>;
+  } | null>(null);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!ids) {
-      setCurrent({});
-      setError("");
-      setLoading(false);
+      setResult(null);
       return;
     }
     const controller = new AbortController();
     const productIds = ids.split(",");
-    setLoading(true);
-    setError("");
-
     async function refresh() {
-      const products: Record<string, Product> = {};
-      let failed = false;
+      const current = new Map<string, Product & { price: number }>();
+      const unavailable = new Set<string>();
       for (let offset = 0; offset < productIds.length; offset += 4) {
-        if (controller.signal.aborted) return;
+        const batch = productIds.slice(offset, offset + 4);
         const results = await Promise.allSettled(
-          productIds
-            .slice(offset, offset + 4)
-            .map((id) =>
-              api<Product>(`/catalog/products/${encodeURIComponent(id)}`, {
-                signal: controller.signal,
-              }),
-            ),
+          batch.map((id) =>
+            api<Product>(`/catalog/products/${encodeURIComponent(id)}`, {
+              signal: controller.signal,
+            }),
+          ),
         );
         if (controller.signal.aborted) return;
-        for (const result of results) {
-          if (result.status === "fulfilled" && result.value)
-            products[result.value.id] = result.value;
-          else failed = true;
-        }
+        results.forEach((response, i) => {
+          const id = batch[i];
+          if (response.status === "fulfilled" && response.value?.id === id) {
+            if (isAvailable(response.value)) current.set(id, response.value);
+            else unavailable.add(id);
+          } else if (response.status === "rejected" &&
+            response.reason instanceof ApiError && response.reason.status === 404) {
+            unavailable.add(id);
+          }
+        });
       }
-      setCurrent(products);
-      setError(
-        failed
-          ? "Некоторые товары недоступны или не удалось обновить их цену и наличие. Для них стоимость нужно уточнить."
-          : "",
-      );
-      setLoading(false);
+      setResult({ ids, current, unavailable });
     }
-
     void refresh();
     return () => controller.abort();
-  }, [ids]);
+  }, [ids, revision]);
 
-  return {
-    products: saved.map(
-      (product) => current[product.id] ?? { ...product, price: null, stock: 0 },
-    ),
-    loading,
-    error,
-  };
+  // A local snapshot cannot confirm that today's price or stock is still valid.
+  const snapshot = result?.ids === ids ? result : null;
+  const loading = !!ids && !snapshot;
+  const products = saved.flatMap((p) => snapshot?.current.get(p.id) ?? []);
+  const unavailable = saved.filter((p) => snapshot?.unavailable.has(p.id));
+  const error = !loading && products.length + unavailable.length < saved.length
+    ? "Не удалось проверить цену и наличие некоторых товаров."
+    : "";
+  function retry() {
+    setResult(null);
+    setRevision((n) => n + 1);
+  }
+  return { products, unavailable, loading, error, retry };
 }

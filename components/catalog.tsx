@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
+import { demoMode } from "@/lib/config";
 import {
   type CatalogResponse,
   type Category,
@@ -26,7 +27,9 @@ export function Catalog() {
   const [loading, setLoading] = useState(true);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState(params.get("search") ?? "");
-  const query = params.toString();
+  const activeFilters = new URLSearchParams(params.toString());
+  activeFilters.delete("inStock");
+  const query = activeFilters.toString();
   const requestedPageSize = Number(params.get("pageSize") ?? 48);
   const pageSize = Number.isInteger(requestedPageSize) && requestedPageSize >= 1 && requestedPageSize <= 100
     ? requestedPageSize : 48;
@@ -208,7 +211,6 @@ export function Catalog() {
             {[
               ["registryOnly", "Проверенная запись реестра"],
               ["ownOnly", "Собственная продукция"],
-              ["inStock", "Есть в наличии"],
             ].map(([key, label]) => (
               <label className="check-label" key={key}>
                 <input
@@ -337,8 +339,9 @@ export function Catalog() {
             </div>
           )}
           <p className="catalog-note">
-            Демонстрационные конфигурации. Цены и наличие подтверждаются в
-            коммерческом предложении.
+            {demoMode
+              ? "Демонстрационные конфигурации. Цены и наличие подтверждаются в коммерческом предложении."
+              : "В каталоге показаны товары в наличии с указанной ценой."}
           </p>
         </div>
       </div>

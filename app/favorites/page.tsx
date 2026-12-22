@@ -4,11 +4,13 @@ import { useStore } from "@/components/store-provider";
 import { ProductCard } from "@/components/product-card";
 import { useCurrentProducts } from "@/lib/use-current-products";
 export default function Favorites() {
-  const { favorites: savedFavorites } = useStore();
+  const { favorites: savedFavorites, toggleFavorite } = useStore();
   const {
     products: favorites,
     loading,
+    unavailable,
     error,
+    retry,
   } = useCurrentProducts(savedFavorites);
   return (
     <div className="page-container">
@@ -21,7 +23,16 @@ export default function Favorites() {
       <p className="page-intro">Оборудование, к которому удобно вернуться.</p>
       {error && (
         <p className="error" role="alert">
-          {error}
+          {error}{" "}
+          <button className="text-link" onClick={retry}>Повторить</button>
+        </p>
+      )}
+      {unavailable.length > 0 && (
+        <p role="status">
+          Недоступных товаров: {unavailable.length}.{" "}
+          <button className="text-link" onClick={() => unavailable.forEach(toggleFavorite)}>
+            Убрать недоступные
+          </button>
         </p>
       )}
       {loading ? (
