@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 async function login(page: import("@playwright/test").Page) {
   await page.goto("/admin");
   await page
@@ -232,9 +233,21 @@ test("supplier import validates previews and commits", async ({ page }) => {
   for (const name of ["Группа Астра", "Partners Group", "Компания РМ", "Электронный мир"])
     await expect(directory.locator(".supplier-row").filter({ hasText: name })).toHaveCount(1);
   await expect(page.locator(".supplier-row").filter({ hasText: "Не настроен" }).first()).toBeVisible();
-  await page
-    .getByLabel("Файл", { exact: true })
-    .setInputFiles(path.resolve("public/templates/supplier.json"));
+  const input = page.getByLabel("Файл", { exact: true });
+  const template = path.resolve("public/templates/supplier.json");
+  const unavailable = JSON.parse(await readFile(template, "utf8"));
+  // Desktop and mobile run against one API. The unavailable row must remain a new
+  // product in both runs, since losing stock on an existing ID is a valid update.
+  unavailable.products[0].externalId = "ABSENT";
+  unavailable.products[0].product.slug = "sample-absent";
+  unavailable.products[0].product.sku = "SAMPLE-ABSENT";
+  unavailable.products[0].product.stock = 0;
+  await input.setInputFiles({ name: "no-stock.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(unavailable)) });
+  await page.getByRole("button", { name: "Проверить файл", exact: true }).click();
+  await expect(page.getByText(/Пропущено строк — 1/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Применить импорт", exact: true })).toHaveCount(0);
+  await input.setInputFiles(template);
   await page
     .getByRole("button", { name: "Проверить файл", exact: true })
     .click();

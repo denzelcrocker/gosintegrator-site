@@ -653,7 +653,7 @@ export function Imports({ onImported }: { onImported: () => void }) {
           </div>
           <p className="editor-note">
             {kind === "products"
-              ? "Новые товары загружаются как черновики. Существующие сопоставляются по коду поставщика и внешнему идентификатору. Собственная продукция защищена от перезаписи."
+              ? "Черновик создаётся только при положительной цене в рублях и точном остатке. Для обновления используйте прежний код поставщика и внешний идентификатор. Собственная продукция защищена от перезаписи."
               : "Используйте шаблон и перенесите проверенные данные из официальной выгрузки: number, status, validUntil, sourceUrl. Формат произвольной выгрузки ГИСП может потребовать преобразования. Этот импорт не обращается к ГИСП автоматически."}
           </p>
           <button
@@ -698,7 +698,7 @@ export function Imports({ onImported }: { onImported: () => void }) {
               {result.warnings.map((w) => (
                 <p key={w}>{w}</p>
               ))}
-              {result.dryRun && (
+              {result.dryRun && (kind !== "products" || result.created + result.updated > 0) && (
                 <button
                   className="button"
                   disabled={busy}
