@@ -19,6 +19,7 @@ export interface Product {
   price: number | null;
   stock: number;
   imageUrl: string;
+  images?: string[] | null;
   isOwn: boolean;
   isPublished: boolean;
   isDemo: boolean;

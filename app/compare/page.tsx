@@ -1,4 +1,5 @@
 "use client";
+import { ProductImage } from "@/components/product-images";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { useStore } from "@/components/store-provider";
@@ -56,7 +57,7 @@ export default function Compare() {
                     >
                       <X size={16} />
                     </button>
-                    <img src={p.imageUrl} alt={p.name} />
+                    <ProductImage product={p} />
                     <Link href={`/catalog/${p.slug}`}>{p.name}</Link>
                     <strong>{productPrice(p)}</strong>
                     <button className="button" onClick={() => add(p)}>

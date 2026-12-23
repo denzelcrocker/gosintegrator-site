@@ -21,6 +21,7 @@ type Schedule = {
   consecutiveFailures: number;
   activeRunId: string | null;
   monthlyPrice?: (PriceChoice & { columns: string; currentMonth: string }) | null;
+  content?: { updatedAt: string | null; nextAt: string | null; summary: string | null; error: string | null } | null;
 };
 
 type SyncRun = {
@@ -276,6 +277,14 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
                 <div><dt>Последний успех</dt><dd>{dateLabel(schedule.lastSuccessAt, "Ещё не было")}</dd></div>
                 <div><dt>Следующий запуск</dt><dd>{schedule.enabled ? dateLabel(schedule.nextRunAt, "После текущего запуска") : "Расписание выключено"}</dd></div>
               </dl>
+              {schedule.content && (
+                <div className="sync-content">
+                  <strong>Фото и характеристики</strong>
+                  <span>{dateLabel(schedule.content.updatedAt, "Ожидают первой загрузки")}</span>
+                  {schedule.content.summary && <p>{schedule.content.summary}</p>}
+                  {schedule.content.error && <p className="error">{schedule.content.error}</p>}
+                </div>
+              )}
               {schedule.lastError && <p className="sync-last-error"><strong>Последняя ошибка{schedule.consecutiveFailures > 1 ? ` · подряд ${schedule.consecutiveFailures}` : ""}</strong>{schedule.lastError}</p>}
               <div className="sync-source-footer">
                 <button type="button" className="sync-run-button" disabled={!schedule.ready || !!schedule.activeRunId || !!pending || expired || !!choice} onClick={() => void perform(schedule, "run")}><RefreshCw size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "run" ? "Добавляем в очередь…" : schedule.activeRunId ? "Запуск уже активен" : "Обновить сейчас"}</button>

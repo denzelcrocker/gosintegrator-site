@@ -1,4 +1,5 @@
 "use client";
+import { ProductImage } from "./product-images";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Minus, Plus, Trash2, CheckCircle2, FileDown } from "lucide-react";
@@ -203,7 +204,7 @@ export function Cart() {
               return (
                 <article className="cart-item" key={p.id}>
                   <Link href={`/catalog/${p.slug}`}>
-                    <img src={p.imageUrl} alt={p.name} />
+                    <ProductImage product={p} />
                   </Link>
                   <div className="cart-item-info">
                     <span>{p.sku}</span>

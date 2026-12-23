@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
+import { ProductImage } from "./product-images";
 import { useRef } from "react";
 import { Heart, Minus, Plus, ChartNoAxesColumn } from "lucide-react";
-import { type Product, isAvailable, productPrice } from "@/lib/types";
+import { type Product, categoryNames, isAvailable, productPrice } from "@/lib/types";
 import { useStore } from "./store-provider";
 export function ProductCard({ product: p }: { product: Product }) {
   const store = useStore();
@@ -13,7 +14,7 @@ export function ProductCard({ product: p }: { product: Product }) {
     <article className="product-card">
       <div className="product-picture">
         <Link href={`/catalog/${p.slug}`} aria-label={p.name}>
-          <img src={p.imageUrl} alt={p.name} loading="lazy" />
+          <ProductImage product={p} lazy />
         </Link>
         <span className="product-label">
           {p.isOwn ? "Собственная линейка" : p.brand}
@@ -50,7 +51,7 @@ export function ProductCard({ product: p }: { product: Product }) {
         <Link className="product-name" href={`/catalog/${p.slug}`} title={p.name}>
           {p.name}
         </Link>
-        <p>{p.summary}</p>
+        <p>{p.summary === p.name ? [p.brand, categoryNames[p.category]].filter(Boolean).join(" · ") : p.summary}</p>
         <div className="product-bottom">
           <div className="product-price">
             <small>

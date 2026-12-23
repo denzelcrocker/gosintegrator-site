@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ProductGallery } from "./product-images";
 import { useEffect, useState } from "react";
 import { Plus, Heart, ChartNoAxesColumn, Check, FileText } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
@@ -35,6 +36,10 @@ export function ProductDetail({ slug }: { slug: string }) {
       </div>
     );
   if (!p) return <div className="loading">Загрузка оборудования…</div>;
+  const quick = p.specifications.filter(({ name, value }) =>
+    !/^(?:EAN|GTIN|Кратность заказа|Артикул производителя|Гарантия поставщика|Гарантия, мес\.)$/iu.test(name)
+      && name.length <= 56 && value.length <= 80,
+  ).slice(0, 4);
   return (
     <div className="page-container">
       <div className="breadcrumb">
@@ -49,15 +54,7 @@ export function ProductDetail({ slug }: { slug: string }) {
         <span>{p.name}</span>
       </div>
       <div className="product-detail">
-        <div className="detail-image">
-          <span className="eyebrow">{p.brand}</span>
-          <img src={p.imageUrl} alt={p.name} />
-          <span className="image-caption">
-            {p.isDemo
-              ? "Изображение для демонстрационной конфигурации"
-              : p.name}
-          </span>
-        </div>
+        <ProductGallery key={p.id} product={p} />
         <div className="detail-info">
           <div className="detail-top">
             <span className="badge">
@@ -71,9 +68,9 @@ export function ProductDetail({ slug }: { slug: string }) {
               Код производителя: {p.manufacturerPartNumber}
             </p>
           )}
-          <p className="detail-summary">{p.summary}</p>
+          {p.summary !== p.name && <p className="detail-summary">{p.summary}</p>}
           <div className="detail-specs">
-            {p.specifications.slice(0, 4).map((s) => (
+            {quick.map((s) => (
               <div key={s.name}>
                 <span>{s.name}</span>
                 <strong>{s.value}</strong>
@@ -135,9 +132,13 @@ export function ProductDetail({ slug }: { slug: string }) {
       </div>
       <div className="detail-columns">
         <section>
-          <h2>Оборудование под задачу</h2>
-          <p>{p.description}</p>
-          <h3>Характеристики</h3>
+          {p.description !== p.name && p.description !== p.summary && (
+            <>
+              <h2>Описание</h2>
+              <p>{p.description}</p>
+            </>
+          )}
+          {p.specifications.length > 0 && <h3>Характеристики</h3>}
           <dl className="spec-table">
             {p.specifications.map((s) => (
               <div key={s.name}>
