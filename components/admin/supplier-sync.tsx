@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Clock3, RefreshCw, Save } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 
+type PriceChoice = { month: string; column: string };
 type Schedule = {
   code: string;
   name: string;
@@ -19,6 +20,7 @@ type Schedule = {
   lastError: string | null;
   consecutiveFailures: number;
   activeRunId: string | null;
+  monthlyPrice?: (PriceChoice & { columns: string; currentMonth: string }) | null;
 };
 
 type SyncRun = {
@@ -36,7 +38,7 @@ type SyncRun = {
   error: string | null;
 };
 
-type Preferences = { enabled: boolean; intervalMinutes: number };
+type Preferences = { enabled: boolean; intervalMinutes: number; confirmPrice?: PriceChoice };
 const states: Record<string, string> = {
   idle: "Ещё не запускался",
   queued: "В очереди",
@@ -60,6 +62,12 @@ function dateLabel(value: string | null, empty = "—") {
 
 function intervalLabel(minutes: number) {
   return minutes % 60 === 0 ? `${minutes / 60} ч` : `${minutes} мин`;
+}
+
+function monthLabel(value: string) {
+  return new Date(value + "-01T00:00:00Z").toLocaleDateString("ru-RU", {
+    timeZone: "UTC", month: "long", year: "numeric",
+  });
 }
 
 function Status({ state }: { state: string }) {
@@ -153,9 +161,11 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
     setFeedback(null);
     try {
       if (action === "save") {
-        const values = drafts[schedule.code] ?? schedule;
+        const values: Preferences = drafts[schedule.code] ?? schedule;
         const result = await api<Schedule>(`/admin/supplier-sync/${encodeURIComponent(schedule.code)}`, {
-          method: "PATCH", body: JSON.stringify({ enabled: values.enabled, intervalMinutes: values.intervalMinutes }),
+          method: "PATCH", body: JSON.stringify({
+            enabled: values.enabled, intervalMinutes: values.intervalMinutes, confirmPrice: values.confirmPrice,
+          }),
         });
         setSchedules((current) => current?.map((item) => item.code === result.code ? result : item) ?? null);
         setDrafts((current) => {
@@ -189,7 +199,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
         <div>
           <span className="eyebrow">АССОРТИМЕНТ НА СВЯЗИ</span>
           <h2 id="supplier-sync-title">Поставщики обновляются сами.</h2>
-          <p>Свежие цены и наличие по расписанию. Новые товары появляются в черновиках; ваши описания и публикации сохраняются.</p>
+          <p>Свежие цены и наличие по расписанию. Новые товары появляются в черновиках. Ваши описания и публикации сохраняются.</p>
         </div>
         <ArrowUpRight size={30} strokeWidth={1.2} aria-hidden="true" />
       </header>
@@ -207,8 +217,13 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
       {schedules?.length === 0 && <p className="sync-empty">Источники для автоматического обновления ещё не добавлены.</p>}
       <div className="sync-sources">
         {schedules?.map((schedule) => {
-          const preferences = drafts[schedule.code] ?? schedule;
-          const dirty = preferences.enabled !== schedule.enabled || preferences.intervalMinutes !== schedule.intervalMinutes;
+          const preferences: Preferences = drafts[schedule.code] ?? schedule;
+          const pricing = schedule.monthlyPrice;
+          const expired = !!pricing && pricing.currentMonth !== pricing.month;
+          const choice = preferences.confirmPrice;
+          const needsPrice = !!choice && (choice.month !== pricing?.currentMonth || !pricing.columns.includes(choice.column));
+          const dirty = preferences.enabled !== schedule.enabled || preferences.intervalMinutes !== schedule.intervalMinutes || !!choice;
+          const preventSave = needsPrice || (expired && preferences.enabled && !choice) || (!!choice && !!schedule.activeRunId);
           const activeRun = runs.find((run) => run.id === schedule.activeRunId);
           const status = schedule.activeRunId ? activeRun?.state ?? (schedule.lastStatus === "running" ? "running" : "active") : schedule.lastStatus;
           const intervals = [...new Set([60, 120, 180, 360, 720, 1440, preferences.intervalMinutes, schedule.minimumIntervalMinutes])]
@@ -217,10 +232,32 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
           return (
             <article className="sync-source" key={schedule.code} aria-labelledby={`sync-name-${schedule.code}`}>
               <div className="sync-source-heading">
-                <div><h3 id={`sync-name-${schedule.code}`}>{schedule.name}</h3><span className="sync-readiness">{schedule.ready ? "Доступен запуск" : "Подключение требует настройки"}</span></div>
+                <div><h3 id={`sync-name-${schedule.code}`}>{schedule.name}</h3><span className="sync-readiness">{!schedule.ready ? "Подключение требует настройки" : expired ? "Нужно подтвердить цену" : "Доступен запуск"}</span></div>
                 <Status state={status} />
               </div>
               {!schedule.ready && schedule.blockedReason && <p className="sync-blocked">{schedule.blockedReason}</p>}
+              {pricing && (
+                <div className={`sync-price-review${expired ? " is-expired" : ""}`}>
+                  <label className="sync-interval">
+                    Колонка на {monthLabel(pricing.currentMonth)}
+                    <select aria-label={`Ценовая колонка ${schedule.name}`}
+                      value={choice && !needsPrice ? choice.column : expired || needsPrice ? "" : pricing.column}
+                      disabled={!!pending || !!schedule.activeRunId || !schedule.ready}
+                      onChange={(event) => {
+                        const column = event.target.value;
+                        const confirmPrice = column && (expired || column !== pricing.column)
+                          ? { column, month: pricing.currentMonth } : undefined;
+                        change(schedule, { confirmPrice });
+                      }}>
+                      {(expired || needsPrice) && <option value="">Выберите</option>}
+                      {Array.from(pricing.columns).map((column) => <option key={column} value={column}>{column}</option>)}
+                    </select>
+                  </label>
+                  <p>{needsPrice ? "Условия изменились. Сверьте колонку ещё раз." : expired
+                    ? `За ${monthLabel(pricing.month)} действовала ${pricing.column}. Сверьте колонку в кабинете поставщика. Выберите её заново и проверьте, включено ли расписание.`
+                    : "Сверяйте колонку в кабинете поставщика в начале каждого месяца. Без подтверждения цены перестанут действовать."}</p>
+                </div>
+              )}
               <div className="sync-preferences">
                 <label className="sync-toggle">
                   <input type="checkbox" role="switch" checked={preferences.enabled} disabled={!!pending || (!schedule.ready && !preferences.enabled)} onChange={(event) => change(schedule, { enabled: event.target.checked })} aria-label={`Автообновление ${schedule.name}`} />
@@ -231,7 +268,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
                     {intervals.map((minutes) => <option key={minutes} value={minutes}>Раз в {intervalLabel(minutes)}</option>)}
                   </select>
                 </label>
-                <button className="button button-outline sync-save" type="button" disabled={!dirty || !!pending} onClick={() => void perform(schedule, "save")}><Save size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "save" ? "Сохраняем…" : "Сохранить"}</button>
+                <button className="button button-outline sync-save" type="button" disabled={!dirty || !!pending || preventSave} onClick={() => void perform(schedule, "save")}><Save size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "save" ? "Сохраняем…" : "Сохранить"}</button>
               </div>
               <p className="sync-schedule-hint">{dirty ? "Изменения расписания ещё не сохранены." : `Минимальный интервал — ${intervalLabel(schedule.minimumIntervalMinutes)}.`}</p>
               {schedule.enabled && !preferences.enabled && <p className="sync-stop-hint">После сохранения новые запуски по расписанию остановятся. Выполняющееся обновление завершится.</p>}
@@ -241,7 +278,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
               </dl>
               {schedule.lastError && <p className="sync-last-error"><strong>Последняя ошибка{schedule.consecutiveFailures > 1 ? ` · подряд ${schedule.consecutiveFailures}` : ""}</strong>{schedule.lastError}</p>}
               <div className="sync-source-footer">
-                <button type="button" className="sync-run-button" disabled={!schedule.ready || !!schedule.activeRunId || !!pending} onClick={() => void perform(schedule, "run")}><RefreshCw size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "run" ? "Добавляем в очередь…" : schedule.activeRunId ? "Запуск уже активен" : "Обновить сейчас"}</button>
+                <button type="button" className="sync-run-button" disabled={!schedule.ready || !!schedule.activeRunId || !!pending || expired || !!choice} onClick={() => void perform(schedule, "run")}><RefreshCw size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "run" ? "Добавляем в очередь…" : schedule.activeRunId ? "Запуск уже активен" : "Обновить сейчас"}</button>
                 <span>{schedule.lastRunAt ? `Последний запуск ${dateLabel(schedule.lastRunAt)}` : "Запусков ещё не было"}</span>
               </div>
               {rowFeedback && <p className={`sync-feedback${rowFeedback.error ? " sync-feedback-error" : ""}`} role={rowFeedback.error ? "alert" : "status"}>{rowFeedback.text}</p>}

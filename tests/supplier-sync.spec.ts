@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 type FixtureSource = {
+  monthlyPrice?: { month: string; column: string; columns: string; currentMonth: string };
   code: string; name: string; ready: boolean; blockedReason: string | null;
   enabled: boolean; intervalMinutes: number; minimumIntervalMinutes: number;
   nextRunAt: string | null; lastRunAt: string | null; lastSuccessAt: string | null;
@@ -40,6 +41,13 @@ async function setup(page: Page) {
       return state.failRead ? json({ detail: "Не удалось прочитать расписания." }, 503) : json(state.sources);
     }
     if (path === "/api/admin/supplier-sync/runs") return json(state.runs);
+    if (path === "/api/admin/supplier-sync/netlab" && request.method() === "PATCH") {
+      const body = request.postDataJSON();
+      state.saved = body;
+      state.sources[0] = { ...state.sources[0], enabled: body.enabled,
+        monthlyPrice: { ...state.sources[0].monthlyPrice!, ...body.confirmPrice } };
+      return json(state.sources[0]);
+    }
     if (path === "/api/admin/supplier-sync/merlion" && request.method() === "PATCH") {
       if (state.failSave) return json({ detail: "Расписание не сохранено. Повторите попытку." }, 409);
       state.saved = request.postDataJSON();
@@ -64,6 +72,30 @@ async function setup(page: Page) {
   await expect(page.locator(".sync-source")).toHaveCount(3);
   return state;
 }
+
+test("monthly pricing needs an explicit choice after the supplier changes period", async ({ page }) => {
+  const state = await setup(page);
+  state.sources[0] = source("netlab", "NETLAB", {
+    monthlyPrice: { month: "2026-12", column: "F", columns: "ABCDEFN", currentMonth: "2027-01" }
+  });
+  await page.clock.fastForward(10_050);
+  const card = page.locator(".sync-source").filter({ hasText: "NETLAB" });
+  const price = card.getByRole("combobox", { name: "Ценовая колонка NETLAB" });
+  await expect(price).toHaveValue("");
+  await expect(card.getByText("Нужно подтвердить цену")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Обновить сейчас" })).toBeDisabled();
+  await card.getByRole("switch").click();
+  const save = card.getByRole("button", { name: "Сохранить", exact: true });
+  await expect(save).toBeDisabled();
+  await price.selectOption("F");
+  await page.clock.fastForward(10_050);
+  await expect(price).toHaveValue("F");
+  await save.click();
+  await expect(card.getByText("Расписание сохранено.")).toBeVisible();
+  expect(state.saved).toEqual({ enabled: true, intervalMinutes: 360, confirmPrice: {month: "2027-01", column: "F"} });
+  await expect(card.getByRole("button", { name: "Обновить сейчас" })).toBeEnabled();
+  expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+});
 
 test("supplier schedule edits survive polling and save with CSRF", async ({ page }) => {
   const state = await setup(page);
