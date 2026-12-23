@@ -223,7 +223,9 @@ test("supplier import validates previews and commits", async ({ page }) => {
   await page
     .getByRole("button", { name: "Поставщики и реестр", exact: true })
     .click();
-  await expect(page.getByText("Не подключён", { exact: true })).toHaveCount(4);
+  await page.getByText("Ручной импорт и настройки подключений", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Импорт из файла" })).toBeVisible();
+  await expect(page.locator(".supplier-row").filter({ hasText: "Не настроен" }).first()).toBeVisible();
   await page
     .getByLabel("Файл", { exact: true })
     .setInputFiles(path.resolve("public/templates/supplier.json"));
