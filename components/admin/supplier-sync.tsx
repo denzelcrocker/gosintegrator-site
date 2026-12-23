@@ -91,7 +91,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
     let controller: AbortController | null = null;
 
     async function refresh() {
-      if (stopped) return;
+      if (stopped || document.hidden) return;
       if (mutationRef.current) {
         timer = setTimeout(() => void refresh(), 10_000);
         return;
@@ -100,8 +100,10 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
       requestRef.current = controller;
       const signal = controller.signal;
       try {
-        const nextSchedules = await api<Schedule[]>("/admin/supplier-sync", { signal });
-        const nextRuns = await api<SyncRun[]>("/admin/supplier-sync/runs?limit=20", { signal });
+        const [nextSchedules, nextRuns] = await Promise.all([
+          api<Schedule[]>("/admin/supplier-sync", { signal }),
+          api<SyncRun[]>("/admin/supplier-sync/runs?limit=20", { signal }),
+        ]);
         if (stopped || signal.aborted) return;
         setSchedules(nextSchedules);
         setRuns(nextRuns);
@@ -114,12 +116,21 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
       } catch (error) {
         if (!stopped && !signal.aborted) setLoadError(errorMessage(error));
       } finally {
-        if (!stopped) timer = setTimeout(() => void refresh(), 10_000);
+        if (!stopped && !signal.aborted && !document.hidden)
+          timer = setTimeout(() => void refresh(), 10_000);
       }
     }
 
+    function visibilityChanged() {
+      if (timer) clearTimeout(timer);
+      controller?.abort();
+      if (!document.hidden) void refresh();
+    }
+
+    document.addEventListener("visibilitychange", visibilityChanged);
     void refresh();
     return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
       stopped = true;
       if (timer) clearTimeout(timer);
       controller?.abort();
@@ -200,8 +211,8 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
           const dirty = preferences.enabled !== schedule.enabled || preferences.intervalMinutes !== schedule.intervalMinutes;
           const activeRun = runs.find((run) => run.id === schedule.activeRunId);
           const status = schedule.activeRunId ? activeRun?.state ?? (schedule.lastStatus === "running" ? "running" : "active") : schedule.lastStatus;
-          const intervals = [...new Set([360, 720, 1440, preferences.intervalMinutes, schedule.minimumIntervalMinutes])]
-            .filter((minutes) => minutes >= schedule.minimumIntervalMinutes && (minutes >= 360 || minutes === preferences.intervalMinutes)).sort((a, b) => a - b);
+          const intervals = [...new Set([60, 120, 180, 360, 720, 1440, preferences.intervalMinutes, schedule.minimumIntervalMinutes])]
+            .filter((minutes) => minutes >= schedule.minimumIntervalMinutes && minutes <= 10080).sort((a, b) => a - b);
           const rowFeedback = feedback?.code === schedule.code ? feedback : null;
           return (
             <article className="sync-source" key={schedule.code} aria-labelledby={`sync-name-${schedule.code}`}>
@@ -222,7 +233,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
                 </label>
                 <button className="button button-outline sync-save" type="button" disabled={!dirty || !!pending} onClick={() => void perform(schedule, "save")}><Save size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "save" ? "Сохраняем…" : "Сохранить"}</button>
               </div>
-              <p className="sync-schedule-hint">{dirty ? "Изменения расписания ещё не сохранены." : `Минимальный интервал обновления: ${intervalLabel(schedule.minimumIntervalMinutes)}.`}</p>
+              <p className="sync-schedule-hint">{dirty ? "Изменения расписания ещё не сохранены." : `Минимальный интервал — ${intervalLabel(schedule.minimumIntervalMinutes)}.`}</p>
               {schedule.enabled && !preferences.enabled && <p className="sync-stop-hint">После сохранения новые запуски по расписанию остановятся. Выполняющееся обновление завершится.</p>}
               <dl className="sync-dates">
                 <div><dt>Последний успех</dt><dd>{dateLabel(schedule.lastSuccessAt, "Ещё не было")}</dd></div>
@@ -248,7 +259,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
               <tbody>{runs.map((run) => <tr key={run.id}>
                 <td><strong>{schedules?.find((source) => source.code === run.supplierCode)?.name ?? run.supplierCode}</strong><span>{dateLabel(run.requestedAt)} · {run.trigger === "scheduled" ? "По расписанию" : "Вручную"}</span></td>
                 <td><Status state={run.state} />{run.finishedAt && <span>{dateLabel(run.finishedAt)}</span>}</td>
-                <td>{run.processed === null ? "—" : run.processed.toLocaleString("ru-RU")}{run.created !== null && <span>Новых: {run.created.toLocaleString("ru-RU")}</span>}{run.updated !== null && <span>Обновлено: {run.updated.toLocaleString("ru-RU")}</span>}</td>
+                <td>{run.processed === null ? "—" : run.processed.toLocaleString("ru-RU")}{run.created !== null && <span>Новых {run.created.toLocaleString("ru-RU")}</span>}{run.updated !== null && <span>В базе {run.updated.toLocaleString("ru-RU")}</span>}</td>
                 <td className={run.error ? "sync-history-error" : ""}>{run.error || run.summary || (run.state === "queued" ? "Ожидает свободного обработчика." : run.state === "running" ? "Получаем и проверяем данные поставщика." : "—")}</td>
               </tr>)}</tbody>
             </table>

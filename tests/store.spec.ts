@@ -225,6 +225,12 @@ test("supplier import validates previews and commits", async ({ page }) => {
     .click();
   await page.getByText("Ручной импорт и настройки подключений", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "Импорт из файла" })).toBeVisible();
+  const directory = page.getByRole("region", { name: "Поставщики", exact: true });
+  await expect(directory.locator(".supplier-row")).toHaveCount(30);
+  await directory.getByRole("button", { name: "Из таблицы", exact: true }).click();
+  await expect(directory.locator(".supplier-row")).toHaveCount(26);
+  for (const name of ["Группа Астра", "Partners Group", "Компания РМ", "Электронный мир"])
+    await expect(directory.locator(".supplier-row").filter({ hasText: name })).toHaveCount(1);
   await expect(page.locator(".supplier-row").filter({ hasText: "Не настроен" }).first()).toBeVisible();
   await page
     .getByLabel("Файл", { exact: true })
@@ -241,4 +247,21 @@ test("supplier import validates previews and commits", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Импорт выполнен" }),
   ).toBeVisible();
+});
+
+test("supplier intervals respect the minimum for each adapter", async ({ page }) => {
+  await login(page);
+  await page.route("**/api/admin/supplier-sync", (route) =>
+    route.fulfill({ json: [60, 360].map((minimumIntervalMinutes) => ({
+      code: "test-" + minimumIntervalMinutes, name: "Тест " + minimumIntervalMinutes,
+      ready: true, enabled: false, lastStatus: "idle", intervalMinutes: 360, minimumIntervalMinutes,
+    })) }));
+  await page.getByRole("button", { name: "Поставщики и реестр", exact: true }).click();
+  const hourly = page.getByLabel("Интервал обновления Тест 60", { exact: true });
+  const slow = page.getByLabel("Интервал обновления Тест 360", { exact: true });
+  await expect(hourly.locator("option")).toHaveText(["Раз в 1 ч", "Раз в 2 ч", "Раз в 3 ч", "Раз в 6 ч", "Раз в 12 ч", "Раз в 24 ч"]);
+  await expect(slow.locator("option")).toHaveText(["Раз в 6 ч", "Раз в 12 ч", "Раз в 24 ч"]);
+  await hourly.selectOption("60");
+  await expect(page.getByText("Изменения расписания ещё не сохранены.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

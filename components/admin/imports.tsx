@@ -20,6 +20,8 @@ type Supplier = {
   setupSteps?: string[] | null;
   accessNote?: string | null;
   importedOffers?: number;
+  eligibleOffers?: number;
+  scheduledAccessReady?: boolean | null;
   lastCatalogSnapshotAt?: string | null;
 };
 type SupplierFilter = "all" | "partners" | "api" | "feed" | "request";
@@ -62,6 +64,10 @@ function connectionMethodLabel(supplier: Supplier) {
 }
 
 function configurationLabel(supplier: Supplier) {
+  if (supplier.eligibleOffers) return "Есть предложения";
+  if (supplier.importedOffers && supplier.eligibleOffers === 0)
+    return "Нет актуальных предложений";
+  if (supplier.scheduledAccessReady) return "Загрузчик настроен";
   if (supplier.importedOffers) return "Каталог загружен";
   if (supplier.configured) return "Настроен";
   if (supplier.credentialsConfigured)
@@ -311,9 +317,11 @@ export function Imports({ onImported }: { onImported: () => void }) {
     }
   }
 
-  useEffect(() => {
-    void loadSuppliers();
-  }, []);
+  const settings = useRef<HTMLDetailsElement>(null);
+  function refreshAfterImport() {
+    onImported();
+    if (settings.current?.open) void loadSuppliers();
+  }
   useEffect(() => {
     if (result || error)
       feedbackRef.current?.scrollIntoView({ block: "nearest" });
@@ -350,7 +358,7 @@ export function Imports({ onImported }: { onImported: () => void }) {
       }
       setResult(response);
       setSource(code);
-      if (!dryRun) onImported();
+      if (!dryRun) refreshAfterImport();
     } catch (e) {
       setResult(null);
       setError(errorMessage(e));
@@ -366,8 +374,14 @@ export function Imports({ onImported }: { onImported: () => void }) {
           <h1>Каталог, который растёт.</h1>
         </div>
       </div>
-      <SupplierSync onImported={() => { onImported(); void loadSuppliers(); }} />
-      <details className="supplier-advanced-settings">
+      <SupplierSync onImported={refreshAfterImport} />
+      <details
+        ref={settings}
+        className="supplier-advanced-settings"
+        onToggle={(event) => {
+          if (event.currentTarget.open) void loadSuppliers();
+        }}
+      >
         <summary>Ручной импорт и настройки подключений</summary>
         <p className="admin-intro">
           Подключайте источники ассортимента и остатков. Правила обновления цен
@@ -379,7 +393,7 @@ export function Imports({ onImported }: { onImported: () => void }) {
             (supplier) => supplier.code === "it-partner" && supplier.credentialsConfigured,
           )}
           credentialsLoading={suppliersLoading}
-          onImported={onImported}
+          onImported={refreshAfterImport}
         />
         <section className="supplier-directory" aria-label="Поставщики">
           <div className="supplier-directory-toolbar">
@@ -417,9 +431,9 @@ export function Imports({ onImported }: { onImported: () => void }) {
             ))}
           </div>
           <p className="supplier-directory-legend">
-            Возможности поставщика и готовность нашего адаптера указаны
-            отдельно. Статус «Настроен» означает, что параметры заданы на
-            сервере; доступ проверяется при запросе каталога.
+            В число актуальных предложений входят товары с положительной
+            ценой в рублях и точным остатком за последние 24 часа.
+            Публикация карточек на витрине учитывается отдельно.
           </p>
           {suppliersError && (
             <div className="supplier-directory-empty" role="alert">
@@ -471,7 +485,7 @@ export function Imports({ onImported }: { onImported: () => void }) {
                     </span>
                   </span>
                   <span
-                    className={`badge ${supplier.configured || supplier.importedOffers ? "blue" : "gray"}`}
+                    className={`badge ${supplier.eligibleOffers || supplier.configured || supplier.scheduledAccessReady ? "blue" : "gray"}`}
                   >
                     {configurationLabel(supplier)}
                   </span>
@@ -484,21 +498,28 @@ export function Imports({ onImported }: { onImported: () => void }) {
                 <div className="supplier-row-details">
                   {!!supplier.importedOffers && (
                     <p className="supplier-access-note">
-                      Загружено предложений:{" "}
-                      {supplier.importedOffers.toLocaleString("ru-RU")}.
+                      {supplier.eligibleOffers != null
+                        ? `С ценой и остатком ${supplier.eligibleOffers.toLocaleString("ru-RU")} из ${supplier.importedOffers.toLocaleString("ru-RU")} предложений.`
+                        : `Загружено предложений — ${supplier.importedOffers.toLocaleString("ru-RU")}.`}
                       {supplier.lastCatalogSnapshotAt && (
                         <>
                           {" "}
-                          Последний снимок каталога:{" "}
+                          Последняя проверка предложения —{" "}
                           {new Date(
                             supplier.lastCatalogSnapshotAt,
                           ).toLocaleString("ru-RU")}
                           .
                         </>
                       )}{" "}
-                      Это количество предложений поставщика, включая совпадения
-                      с товарами других источников.
-                      {" "}<a href="#supplier-sync">Расписание и результаты автообновлений — в панели выше.</a>
+                      Одна карточка может объединять предложения нескольких компаний.
+                    </p>
+                  )}
+                  {supplier.scheduledAccessReady != null && (
+                    <p className="supplier-access-note">
+                      {supplier.scheduledAccessReady
+                        ? "Параметры загрузчика заданы."
+                        : "Загрузчику нужны параметры подключения."}{" "}
+                      <a href="#supplier-sync">Проверить расписание и журнал</a>
                     </p>
                   )}
                   <p>
@@ -508,7 +529,7 @@ export function Imports({ onImported }: { onImported: () => void }) {
                         : "Для подключения согласуйте способ получения каталога и права доступа с поставщиком.")}
                   </p>
                   <p className="supplier-format">
-                    Формат данных: {supplier.format}
+                    {supplier.format}
                   </p>
                   {supplier.accessNote && (
                     <p className="supplier-access-note">
