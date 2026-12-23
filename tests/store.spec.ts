@@ -20,7 +20,9 @@ test("home, images and responsive layout", async ({ page }, testInfo) => {
   await expect(
     page.getByRole("heading", { name: "Сильная основа. Большие возможности." }),
   ).toBeVisible();
-  await expect(page.locator(".product-card")).toHaveCount(4);
+  // The seeded server and workstation have zero stock.
+  await expect(page.locator(".product-card")).toHaveCount(3);
+  await expect(page.locator(".product-grid")).not.toContainText("teamRAY R2224");
   await expect
     .poll(() =>
       page
