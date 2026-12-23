@@ -21,6 +21,7 @@ type Schedule = {
   consecutiveFailures: number;
   activeRunId: string | null;
   monthlyPrice?: (PriceChoice & { columns: string; currentMonth: string }) | null;
+  contentOnly?: boolean;
   content?: { updatedAt: string | null; nextAt: string | null; summary: string | null; error: string | null } | null;
 };
 
@@ -62,6 +63,7 @@ function dateLabel(value: string | null, empty = "—") {
 }
 
 function intervalLabel(minutes: number) {
+  if (minutes > 1440 && minutes % 1440 === 0) return `${minutes / 1440} дн.`;
   return minutes % 60 === 0 ? `${minutes / 60} ч` : `${minutes} мин`;
 }
 
@@ -192,7 +194,7 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
 
   const enabledCount = schedules?.filter((source) => source.enabled).length ?? 0;
   const activeCount = schedules?.filter((source) => source.activeRunId).length ?? 0;
-  const successfulCount = schedules?.filter((source) => source.lastSuccessAt).length ?? 0;
+  const successfulCount = schedules?.filter((source) => (source.contentOnly ? source.content?.updatedAt : source.lastSuccessAt)).length ?? 0;
 
   return (
     <section className="supplier-sync" id="supplier-sync" aria-labelledby="supplier-sync-title">
@@ -226,14 +228,18 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
           const dirty = preferences.enabled !== schedule.enabled || preferences.intervalMinutes !== schedule.intervalMinutes || !!choice;
           const preventSave = needsPrice || (expired && preferences.enabled && !choice) || (!!choice && !!schedule.activeRunId);
           const activeRun = runs.find((run) => run.id === schedule.activeRunId);
-          const status = schedule.activeRunId ? activeRun?.state ?? (schedule.lastStatus === "running" ? "running" : "active") : schedule.lastStatus;
-          const intervals = [...new Set([60, 120, 180, 360, 720, 1440, preferences.intervalMinutes, schedule.minimumIntervalMinutes])]
+          const manual = !schedule.contentOnly;
+          const lastSuccess = manual ? schedule.lastSuccessAt : schedule.content?.updatedAt ?? null;
+          const next = manual ? schedule.nextRunAt : schedule.content?.nextAt ?? null;
+          const status = !manual ? schedule.content?.error ? "failed" : lastSuccess ? "completed" : "idle"
+            : schedule.activeRunId ? activeRun?.state ?? (schedule.lastStatus === "running" ? "running" : "active") : schedule.lastStatus;
+          const intervals = [...new Set([60, 120, 180, 360, 720, 1440, ...(manual ? [] : [2880, 4320, 10080]), preferences.intervalMinutes, schedule.minimumIntervalMinutes])]
             .filter((minutes) => minutes >= schedule.minimumIntervalMinutes && minutes <= 10080).sort((a, b) => a - b);
           const rowFeedback = feedback?.code === schedule.code ? feedback : null;
           return (
             <article className="sync-source" key={schedule.code} aria-labelledby={`sync-name-${schedule.code}`}>
               <div className="sync-source-heading">
-                <div><h3 id={`sync-name-${schedule.code}`}>{schedule.name}</h3><span className="sync-readiness">{!schedule.ready ? "Подключение требует настройки" : expired ? "Нужно подтвердить цену" : "Доступен запуск"}</span></div>
+                <div><h3 id={`sync-name-${schedule.code}`}>{schedule.name}</h3><span className="sync-readiness">{!schedule.ready ? "Подключение требует настройки" : !manual ? "Справочник производителя" : expired ? "Нужно подтвердить цену" : "Доступен запуск"}</span></div>
                 <Status state={status} />
               </div>
               {!schedule.ready && schedule.blockedReason && <p className="sync-blocked">{schedule.blockedReason}</p>}
@@ -274,22 +280,23 @@ export function SupplierSync({ onImported }: { onImported: () => void }) {
               <p className="sync-schedule-hint">{dirty ? "Изменения расписания ещё не сохранены." : `Минимальный интервал — ${intervalLabel(schedule.minimumIntervalMinutes)}.`}</p>
               {schedule.enabled && !preferences.enabled && <p className="sync-stop-hint">После сохранения новые запуски по расписанию остановятся. Выполняющееся обновление завершится.</p>}
               <dl className="sync-dates">
-                <div><dt>Последний успех</dt><dd>{dateLabel(schedule.lastSuccessAt, "Ещё не было")}</dd></div>
-                <div><dt>Следующий запуск</dt><dd>{schedule.enabled ? dateLabel(schedule.nextRunAt, "После текущего запуска") : "Расписание выключено"}</dd></div>
+                <div><dt>Последний успех</dt><dd>{dateLabel(lastSuccess, "Ещё не было")}</dd></div>
+                <div><dt>Следующий запуск</dt><dd>{schedule.enabled ? dateLabel(next, "После текущего запуска") : "Расписание выключено"}</dd></div>
               </dl>
               {schedule.content && (
                 <div className="sync-content">
                   <strong>Фото и характеристики</strong>
-                  <span>{dateLabel(schedule.content.updatedAt, "Ожидают первой загрузки")}</span>
+                  {manual ? <span>{dateLabel(schedule.content.updatedAt, "Ожидают первой загрузки")}</span>
+                    : <span>Обновляет только материалы карточек. Цены и остатки берутся у поставщиков.</span>}
                   {schedule.content.summary && <p>{schedule.content.summary}</p>}
                   {schedule.content.error && <p className="error">{schedule.content.error}</p>}
                 </div>
               )}
               {schedule.lastError && <p className="sync-last-error"><strong>Последняя ошибка{schedule.consecutiveFailures > 1 ? ` · подряд ${schedule.consecutiveFailures}` : ""}</strong>{schedule.lastError}</p>}
-              <div className="sync-source-footer">
+              {manual && <div className="sync-source-footer">
                 <button type="button" className="sync-run-button" disabled={!schedule.ready || !!schedule.activeRunId || !!pending || expired || !!choice} onClick={() => void perform(schedule, "run")}><RefreshCw size={14} aria-hidden="true" />{pending?.code === schedule.code && pending.action === "run" ? "Добавляем в очередь…" : schedule.activeRunId ? "Запуск уже активен" : "Обновить сейчас"}</button>
                 <span>{schedule.lastRunAt ? `Последний запуск ${dateLabel(schedule.lastRunAt)}` : "Запусков ещё не было"}</span>
-              </div>
+              </div>}
               {rowFeedback && <p className={`sync-feedback${rowFeedback.error ? " sync-feedback-error" : ""}`} role={rowFeedback.error ? "alert" : "status"}>{rowFeedback.text}</p>}
             </article>
           );

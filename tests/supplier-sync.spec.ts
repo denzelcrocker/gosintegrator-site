@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
 type FixtureSource = {
+  contentOnly?: boolean;
+  content?: { updatedAt: string; nextAt: string; summary: string; error: string | null };
   monthlyPrice?: { month: string; column: string; columns: string; currentMonth: string };
   code: string; name: string; ready: boolean; blockedReason: string | null;
   enabled: boolean; intervalMinutes: number; minimumIntervalMinutes: number;
@@ -72,6 +74,22 @@ async function setup(page: Page) {
   await expect(page.locator(".sync-source")).toHaveCount(3);
   return state;
 }
+
+test("a manufacturer dictionary advertises only content and never exposes a stock import", async ({ page }) => {
+  const state = await setup(page);
+  state.sources[0] = source("iek", "IEK GROUP · ITK", {
+    contentOnly: true, intervalMinutes: 1440, minimumIntervalMinutes: 1440, enabled: true,
+    content: { updatedAt: "2026-12-23T09:00:00Z", nextAt: "2026-12-24T09:00:00Z", summary: "С фото 24", error: null },
+  });
+  await page.clock.fastForward(10_050);
+  const card = page.locator(".sync-source").filter({ hasText: "IEK GROUP" });
+  await expect(card.getByText("Справочник производителя")).toBeVisible();
+  await expect(card.getByText("С фото 24")).toBeVisible();
+  await expect(card.getByText("Завершено")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Обновить сейчас" })).toHaveCount(0);
+  await expect(card.getByRole("combobox")).toHaveValue("1440");
+  await expect(card.locator(".sync-dates")).toContainText("24.12");
+});
 
 test("monthly pricing needs an explicit choice after the supplier changes period", async ({ page }) => {
   const state = await setup(page);
