@@ -278,3 +278,43 @@ test("supplier intervals respect the minimum for each adapter", async ({ page })
   await expect(page.getByText("Изменения расписания ещё не сохранены.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("supplier cost stays in the editor and retail price reaches a saved cart", async ({ page }, testInfo) => {
+  await login(page);
+  const suffix = `${testInfo.project.name}-${Date.now()}`;
+  const name = `Test price ${suffix}`;
+  const slug = `retail-${suffix}`;
+  const item = JSON.parse(await readFile(path.resolve("public/templates/supplier.json"), "utf8")).products[0];
+  Object.assign(item.product, { name, slug, sku: slug, isDemo: false, price: null, useSupplierPrice: true });
+  const { token } = await (await page.request.get("/api/auth/csrf")).json();
+  const result = await page.request.post("/api/admin/imports/products", {
+    headers: { "X-CSRF-TOKEN": token },
+    data: { supplierCode: "retail-test", dryRun: false, products: [{
+      externalId: suffix, product: item.product,
+      offer: { price: 10.1, currency: "RUB", stock: 5, observedAt: new Date().toISOString(), manufacturerPartNumber: slug },
+    }] },
+  });
+  expect(result.ok()).toBe(true);
+  await page.getByRole("button", { name: "Товары", exact: true }).click();
+  await page.getByLabel("Найти товар в админке").fill(slug);
+  await page.getByRole("button", { name: `Редактировать ${name}`, exact: true }).click();
+  await expect(page.locator(".supplier-offers-panel")).toContainText("Наценка составляет 15%");
+  await expect(page.locator(".supplier-offers-table")).toContainText("10,1");
+  await expect(page.getByLabel("Цена, ₽", { exact: true })).toHaveValue("11.62");
+  await page.getByLabel("Показывать в каталоге", { exact: true }).check();
+  await page.getByRole("button", { name: "Сохранить товар", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ваше оборудование." })).toBeVisible();
+  await page.goto(`/catalog/${slug}`);
+  await expect(page.locator(".detail-price")).toContainText("11,62");
+  const product = await (await page.request.get(`/api/catalog/products/${slug}`)).json();
+  expect(product.price).toBe(11.62);
+  expect(product).not.toHaveProperty("markupPercent");
+  expect(product).not.toHaveProperty("offers");
+  await page.evaluate((product) => {
+    localStorage.setItem("ai-cart", JSON.stringify([{ product: { ...product, price: 10.1 }, quantity: 2 }]));
+  }, product);
+  await page.goto("/cart");
+  await expect(page.locator(".cart-items")).toContainText("11,62");
+  await expect(page.locator(".cart-items")).toContainText("23,24");
+  await expect(page.locator(".cart-items")).not.toContainText("10,10");
+});

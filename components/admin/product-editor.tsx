@@ -40,35 +40,13 @@ export function ProductEditor({
   const [offersLoading, setOffersLoading] = useState(!!product);
   const [offersError, setOffersError] = useState("");
   const [offersRevision, setOffersRevision] = useState(0);
-  const eligibleOffers =
-    offers?.offers
-      .filter((offer) => offer.isEligible && offer.price !== null)
-      .sort((a, b) => a.price! - b.price!) ?? [];
-  const selectedOffer =
-    eligibleOffers.find((offer) => offer.isSelected) ?? eligibleOffers[0];
+  // The server selects a single fresh offer and calculates the selling price.
   const autoPrice = offers
-    ? (selectedOffer?.price ?? null)
-    : product?.useSupplierPrice
-      ? product.price
-      : null;
-  const freshStocks =
-    offers?.offers.filter((offer) => {
-      const observedAt = offer.observedAt ? Date.parse(offer.observedAt) : 0;
-      return (
-        offer.stock !== null &&
-        observedAt >= Date.now() - 24 * 60 * 60 * 1000 &&
-        observedAt <= Date.now()
-      );
-    }) ?? [];
+    ? offers.retailPrice
+    : product?.useSupplierPrice ? product.price : null;
   const autoStock = offers
-    ? (selectedOffer?.stock ??
-      freshStocks.reduce(
-        (maximum, offer) => Math.max(maximum, offer.stock ?? 0),
-        0,
-      ))
-    : product?.useSupplierPrice
-      ? product.stock
-      : 0;
+    ? offers.availableStock
+    : product?.useSupplierPrice ? product.stock : 0;
 
   useEffect(() => {
     if (!product) return;
@@ -376,7 +354,7 @@ export function ProductEditor({
                 type="number"
                 name="price"
                 min="0"
-                max="1000000000"
+                max={useSupplierPrice ? undefined : "1000000000"}
                 step="0.01"
                 value={useSupplierPrice ? (autoPrice ?? "") : manualPrice}
                 onChange={(e) => setManualPrice(e.target.value)}
@@ -399,7 +377,7 @@ export function ProductEditor({
             </label>
             <p className="editor-note">
               {useSupplierPrice
-                ? "Цена без наценки и остаток берутся из одного подходящего предложения. В магазине цена отмечена как минимальная; для большей партии она может измениться."
+                ? "Здесь показана цена для покупателя. Остаток относится к выбранному предложению. Для большей партии цена может измениться."
                 : "Ручные значения сохраняются при обновлении предложений. Для показа в магазине цена и остаток должны быть выше нуля."}
             </p>
             {useSupplierPrice && autoPrice === null && (

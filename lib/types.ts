@@ -52,6 +52,9 @@ export interface SupplierOffer {
 export interface SupplierOffersResponse {
   offers: SupplierOffer[];
   useSupplierPrice: boolean;
+  retailPrice: number | null;
+  availableStock: number;
+  markupPercent: number;
 }
 export interface CatalogResponse {
   items: Product[];
