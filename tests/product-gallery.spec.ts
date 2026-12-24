@@ -55,3 +55,67 @@ test("unavailable image has a local fallback and no dead zoom button", async ({ 
   await expect(page.getByRole("button", { name: "Увеличить фотографию" })).toHaveCount(0);
   await expect(page.getByText("Фотография пока недоступна")).toBeVisible();
 });
+
+const photoRoot = "https://3logic.ru/pimg/pim/";
+const thumbnails = Array.from({ length: 12 }, (_, i) => photoRoot + "100/" + (i + 1) + ".jpg");
+const originals = thumbnails.map(url => url.replace("/100/", "/1000/"));
+
+test("a long gallery fetches small previews only within the strip and zooms the original", async ({ page }) => {
+  const requests = new Set<string>();
+  await page.route(photoRoot + "**", route => {
+    requests.add(route.request().url());
+    return route.fulfill({ path: "public/images/monitor.png" });
+  });
+  await openProduct(page, originals);
+  const strip = page.locator(".gallery-strip");
+  const second = strip.getByRole("button", { name: "Фотография 2 из 12" });
+  await expect(second.locator("img")).toHaveAttribute("src", thumbnails[1]);
+  await expect.poll(() => requests.has(thumbnails[1])).toBe(true);
+  expect([...requests].filter(url => originals.includes(url))).toEqual([originals[0]]);
+  expect(requests.has(thumbnails[0]) || requests.has(thumbnails[11])).toBe(false);
+  await expect(page.locator(".gallery-modal img")).toHaveCount(0);
+  await second.click();
+  await expect(page.locator(".gallery-preview img")).toHaveAttribute("src", originals[1]);
+  await page.getByRole("button", { name: "Увеличить фотографию" }).click();
+  await expect(page.getByRole("dialog").locator("img")).toHaveAttribute("src", originals[1]);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("dialog").locator("img")).toHaveAttribute("src", originals[11]);
+  await page.keyboard.press("Escape");
+  const last = strip.getByRole("button", { name: "Фотография 12 из 12" });
+  await expect(last).toBeInViewport();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => requests.has(thumbnails[11])).toBe(true);
+  await expect(page.locator(".gallery-modal img")).toHaveCount(0);
+});
+
+test("a missing small JPEG keeps its original and never rewrites another image URL", async ({ page }) => {
+  const unchanged = originals[2] + "?v=1";
+  const requests = new Set<string>();
+  await page.route(photoRoot + "**", route => {
+    const url = route.request().url();
+    requests.add(url);
+    return route.fulfill(url === thumbnails[1] ? { status: 404 } : { path: "public/images/desktop.png" });
+  });
+  await openProduct(page, [originals[0], originals[1], unchanged]);
+  const strip = page.locator(".gallery-strip");
+  await expect.poll(() => requests.has(thumbnails[1]) && requests.has(originals[1])).toBe(true);
+  await expect(strip.locator("button")).toHaveCount(3);
+  await expect(strip.locator("button").nth(1).locator("img")).toHaveAttribute("src", originals[1]);
+  await expect(strip.locator("button").nth(2).locator("img")).toHaveAttribute("src", unchanged);
+  await strip.locator("button").nth(1).click();
+  await expect(page.locator(".gallery-preview img")).toHaveAttribute("src", originals[1]);
+});
+
+test("when both sizes fail only that angle is removed", async ({ page }) => {
+  await page.route(photoRoot + "**", route => {
+    const url = route.request().url();
+    return route.fulfill(url === thumbnails[1] || url === originals[1]
+      ? { status: 404 } : { path: "public/images/desktop.png" });
+  });
+  await openProduct(page, originals.slice(0, 3));
+  const strip = page.locator(".gallery-strip");
+  await expect(strip.locator("button")).toHaveCount(2);
+  await strip.getByRole("button", { name: "Фотография 2 из 2" }).click();
+  await expect(page.locator(".gallery-preview img")).toHaveAttribute("src", originals[2]);
+});
